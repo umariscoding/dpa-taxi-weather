@@ -7,3 +7,4 @@ spark-warehouse/
 .DS_Store
 .vscode/
 .ipynb_checkpoints/
+part2/checkpoints/
