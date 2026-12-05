@@ -1,13 +1,3 @@
-"""
-Download the taxi month that we replay as a stream in part 2.
-
-Part 1 used July 2023 to December 2025, so we replay a month of 2026
-(default 2026-02). Same source as part 1 (NYC TLC yellow taxi trips).
-
-Usage (on your computer, standard library only):
-  python3 part2/src/download_replay.py
-"""
-
 import argparse
 import os
 import urllib.request
