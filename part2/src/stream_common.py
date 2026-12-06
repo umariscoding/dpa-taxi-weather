@@ -112,6 +112,45 @@ def clean_stream(spark, watermark, max_offsets=None):
     return ok.dropDuplicatesWithinWatermark(["trip_id"])
 
 
+def window_counts(clean, size="15 minutes"):
+    """Trips and average fare per pick up zone in tumbling event time windows."""
+    return (
+        clean.groupBy(F.window("event_time", size).alias("w"), "pu_zone")
+        .agg(F.count("*").alias("trips"), F.avg("fare").alias("avg_fare"))
+        .select(
+            F.col("w.start").alias("window_start"),
+            F.col("w.end").alias("window_end"),
+            "pu_zone", "trips", "avg_fare",
+        )
+    )
+
+
+def add_baseline(windows, spark):
+    """Join the windows with the part 1 tables: the normal trips of that zone, weekday and
+    hour (baseline_normal) and the zone names (zones)."""
+    baseline = spark.read.parquet(f"{DATA}/baseline_normal").select(
+        F.col("PULocationID").alias("pu_zone"), "dow", "hour", "avg_trips_hour")
+    zones = spark.read.parquet(f"{DATA}/zones").select(
+        F.col("LocationID").alias("pu_zone"), F.col("Borough").alias("borough"), F.col("Zone").alias("zone"))
+
+    joined = (
+        windows
+        .withColumn("dow", F.dayofweek("window_start"))
+        .withColumn("hour", F.hour("window_start"))
+        .join(baseline, ["pu_zone", "dow", "hour"], "left")
+        .join(zones, "pu_zone", "left")
+        .withColumn("normal_trips", F.col("avg_trips_hour") / 4)
+        .withColumn("ratio", F.col("trips") / F.col("normal_trips"))
+    )
+    flag = (
+        F.when(F.col("normal_trips") < 5, "too quiet to judge")
+        .when(F.col("ratio") >= 1.5, "busier than normal")
+        .when(F.col("ratio") <= 0.5, "quieter than normal")
+        .otherwise("normal")
+    )
+    return joined.withColumn("flag", flag).drop("dow", "hour", "avg_trips_hour")
+
+
 def run(writer, live_seconds=0):
     """Start a query. live_seconds = 0: process everything in the topic and stop.
     live_seconds > 0: keep running that long, so new messages from a running producer are read."""
