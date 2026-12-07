@@ -25,7 +25,15 @@ The docker setup is the one from the lab (the `jupyter/pyspark-notebook` image, 
 
 ## How to run everything
 
-Run all commands from the project folder. Order matters, each step needs the one before it. **Run only one thing at a time.** Every spark job takes 4 GB of the docker memory, so two at the same time can crash (see the end of this file).
+The easy way, from the project folder:
+
+```
+./run.sh
+```
+
+This downloads the data, builds the image, ingests the raw files into parquet, and starts jupyter. It stops with a clear message if something is missing, e.g. Docker not running or a download that failed (safe to just run `./run.sh` again, finished files are skipped). Once it says "all set", open http://localhost:8889/lab/tree/notebooks/ (no password) and run the 2 notebooks below, one at a time, with *Run > Run All Cells*.
+
+If you'd rather run the steps yourself, here's what it does under the hood. Run all commands from the project folder, in order, each step needs the one before it. **Run only one thing at a time.** Every spark job takes 4 GB of the docker memory, so two at the same time can crash (see the end of this file).
 
 **1. Download the data** (about 15 minutes, depends on your internet)
 
@@ -155,6 +163,7 @@ Things to remember: there are only 22 snow days, the weather comes from one stat
 ## Project folder
 
 ```
+run.sh                         runs everything end to end, see "how to run everything" above
 src/download_data.py          step 1: downloads the raw data
 src/schema.py                 the fixed schemas (used by ingest)
 src/ingest.py                 step 2: raw files to parquet
