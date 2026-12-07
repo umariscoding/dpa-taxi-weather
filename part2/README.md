@@ -10,52 +10,52 @@ This is part 2 (Velocity) of our project. Part 1 used Spark SQL on historic data
 
 A stream answers this because the drop and the recovery happen *now*, in 15 minute steps, during the storm. Part 1 only gives one average number per zone for "a snow day".
 
-## What we replay
+## Data: what you need, what gets created
 
-Part 1 only covers July 2023 to December 2025, so part 2 uses a month part 1 never saw: **February 2026**. We picked one day with a lot of snow, **Monday 23 February 2026** (27.7 cm of snow, from the same NOAA Central Park file as part 1), and replay the afternoon and evening, **14:00 to 20:00** (6 hours of event time).
+| What | Where | Already in git? | How you get it |
+|---|---|---|---|
+| Part 1 tables (`trips_clean`, `zones`) | `data/parquet/` | no | run part 1 first, see the [main README](../README.md) |
+| Part 1 snow result (`snow_change.csv`) | `outputs/results/` | no | made by part 1's `02_analysis.ipynb` |
+| Recorded sample (`trips_sample.jsonl`) | `part2/sample/` | **yes** | already here, nothing to do |
+| Baseline (`baseline_normal`) | `data/parquet/` | no | made by `./run.sh` (or `make_baseline.py`), needs part 1's tables |
+| Stream results (`outputs/windows`, charts) | `part2/outputs/` | no | made by the notebooks when you run them |
 
-The raw trip file for that month (NYC TLC yellow taxi, same source as part 1) is downloaded once with `src/download_replay.py`. From it, `src/make_sample.py` cuts out our 6 hours and saves them as the **recorded sample**, `sample/trips_sample.jsonl` (12,590 events, committed to this repo so the stream always works, even without internet or if the source changes). Every line is one trip, in the order it is sent, with the fields in the table below. A few trips with timestamps outside February (a taxi with a wrong clock) are mixed in on purpose, they are part of the cleaning test.
+So before running part 2, you only need part 1's 2 files to already exist. Everything else, part 2 makes for itself.
 
-| Field | What it is |
-|---|---|
-| `trip_id` | made up by us, just to identify a trip |
-| `event_time` | pick up time (this is the event time) |
-| `dropoff_time` | drop off time |
-| `pu_zone`, `do_zone` | pick up and drop off zone id, same ids as part 1 `zones` |
-| `distance`, `fare`, `passengers` | same meaning as in part 1 |
+## How to run this
 
-## How we link to part 1
+There are 2 ways to run part 2:
 
-- `src/make_baseline.py` reads part 1's `data/parquet/trips_clean` and makes `data/parquet/baseline_normal`: for every zone, weekday and hour, the normal number of trips and the normal fare. This is "what part 1 predicts".
-- The stream joins its windows with `baseline_normal` and with `zones` (zone names), using `PULocationID` / `pu_zone`, the same ids in both.
-- Notebook 3 compares the storm numbers with `outputs/results/snow_change.csv`, the part 1 result for snow days.
+- **The easy way** ("Quick start" below): one script, `./run.sh`, does everything for you.
+- **The manual way** ("Running it step by step instead", further down): the same steps, run one by one yourself, useful if you want to retry just one step or see exactly what is happening.
 
-**You need part 1 finished first** (`data/parquet/trips_clean` and `zones` must exist), then run `make_baseline.py` once.
+Either way, after that you still open Jupyter yourself and run the 3 notebooks by hand.
 
-## Prereqs
+## Quick start
 
-- Docker Desktop running, at least 6 GB of memory given to it (same as part 1).
-- **Part 1 finished first.** Part 2 reuses 2 things from part 1, both under `data/parquet/`:
-  - `trips_clean` -> turned into `baseline_normal` (the "normal" trips per zone/weekday/hour that the stream compares against)
-  - `zones` -> zone ids and names, used both to clean the stream (same unknown-zone rule as part 1) and to label the output
-  - notebook 3 also reads `outputs/results/snow_change.csv` from part 1, to compare the storm with part 1's snow days
-  - if part 1 is not finished yet, do that first (see the [main README](../README.md))
-- about 300 MB more disk (the part 2 docker image downloads Spark and the Kafka connector again, not shared with part 1's image). Kafka + Jupyter together use under 1 GB of memory, small compared to part 1.
+1. Docker Desktop running, at least 6 GB memory.
+2. Part 1 already finished (`data/parquet/trips_clean` and `data/parquet/zones` exist). If not, do that first.
+3. From the `part2` folder:
+   ```
+   ./run.sh
+   ```
+   This builds the images, starts Kafka and Jupyter, builds the baseline from part 1, and replays the sample into Kafka (about 6 minutes). It stops with a clear message if something is missing.
+4. Open http://localhost:8888/lab/tree/notebooks/ (no password) and run these 3 notebooks, **one at a time, in order**, with *Run > Run All Cells*:
+   1. `01_stream.ipynb`
+   2. `02_experiments.ipynb`
+   3. `03_analysis.ipynb`
 
-## How to run everything
+That's it. The notebooks already contain the results of our own run, so you can also just read them on GitHub without running anything.
 
-The easy way, from the `part2` folder:
+To start over from scratch: `docker compose down -v` (also deletes the Kafka topic), then `./run.sh` again.
+
+## Running it step by step instead
+
+If you'd rather run each step yourself, or `run.sh` failed on one step and you want to retry just that one, here's what it does under the hood (run from the project root unless noted):
 
 ```
-./run.sh
-```
-
-This builds the images, starts Kafka and Jupyter, waits for Kafka to be healthy, builds the baseline from part 1, and replays the sample into Kafka (takes about 6 minutes at the default speed). It stops with a clear message if something is missing, e.g. part 1 not finished or Docker not running. Once it says "all set", open http://localhost:8888/lab/tree/notebooks/ (no password) and run the 3 notebooks below, one at a time, in order, with *Run > Run All Cells*.
-
-If you'd rather run the steps yourself (or `run.sh` fails on one step and you want to retry just that step), here's what it does under the hood:
-
-```
-docker compose run --rm --no-deps jupyter python part2/src/make_baseline.py   # needs part 1's data/parquet/, run from project root
+docker compose run --rm --no-deps jupyter python part2/src/make_baseline.py   # needs part 1's data/parquet/
+cd part2
 docker compose build
 docker compose up -d
 docker compose --profile replay run --rm producer                             # sends sample/trips_sample.jsonl to kafka
@@ -69,13 +69,31 @@ docker compose --profile replay run --rm -e SPEED=3000 producer
 
 Wait until it prints `done: {...}` before running the notebooks.
 
-**Notebook 1: the stream** (`01_stream.ipynb`, about 2 minutes with the default settings). Measures the delay of the events, picks a watermark, cleans the stream, counts trips per zone in 15 minute windows, joins with the part 1 baseline, and writes the result to `outputs/windows` with a checkpoint.
+## What each notebook does
+
+**Notebook 1: the stream** (`01_stream.ipynb`, about 2 minutes). Measures the delay of the events, picks a watermark, cleans the stream, counts trips per zone in 15 minute windows, joins with the part 1 baseline, and writes the result to `outputs/windows` with a checkpoint.
 
 **Notebook 2: experiments** (`02_experiments.ipynb`, a few minutes). Needs the topic from the producer step still in Kafka. Four small experiments: a watermark that is too small, the three output modes, stopping and restarting a query from its checkpoint, and the memory of the duplicate check.
 
 **Notebook 3: analysis** (`03_analysis.ipynb`, under a minute). Run after notebook 1. Reads `outputs/windows`, draws the charts, and compares with the part 1 snow result.
 
-To run everything again from scratch: `docker compose down -v` (also deletes the Kafka topic), then run `./run.sh` again. The three notebooks already contain the results of our run, so you can read them on GitHub without running anything.
+## What we replay
+
+Part 1 only covers July 2023 to December 2025, so part 2 uses a month part 1 never saw: **February 2026**. We picked one day with a lot of snow, **Monday 23 February 2026** (27.7 cm of snow, from the same NOAA Central Park file as part 1), and replay the afternoon and evening, **14:00 to 20:00** (6 hours of event time).
+
+The raw trip file for that month (NYC TLC yellow taxi, same source as part 1) is downloaded once with `src/download_replay.py`. From it, `src/make_sample.py` cuts out our 6 hours and saves them as the recorded sample, `sample/trips_sample.jsonl` (12,590 events). Every line is one trip, in the order it is sent, with the fields in the table below. A few trips with timestamps outside February (a taxi with a wrong clock) are mixed in on purpose, they are part of the cleaning test.
+
+| Field | What it is |
+|---|---|
+| `trip_id` | made up by us, just to identify a trip |
+| `event_time` | pick up time (this is the event time) |
+| `dropoff_time` | drop off time |
+| `pu_zone`, `do_zone` | pick up and drop off zone id, same ids as part 1 `zones` |
+| `distance`, `fare`, `passengers` | same meaning as in part 1 |
+
+## How we link to part 1
+
+`make_baseline.py` reads part 1's `trips_clean` and makes `baseline_normal`: for every zone, weekday and hour, the normal number of trips and the normal fare (this is "what part 1 predicts"). The stream joins its windows with `baseline_normal` and with `zones` (zone names), using `PULocationID` / `pu_zone`, the same ids in both. Notebook 3 also compares the storm numbers with part 1's `snow_change.csv`.
 
 ## Event time, delay and the watermark (notebook 1)
 
@@ -131,7 +149,7 @@ Things to remember: one storm day is one data point, not a trend; we only replay
 ## Project folder
 
 ```
-run.sh                         runs everything end to end, see "how to run everything" above
+run.sh                         runs everything end to end, see "quick start" above
 compose.yaml                   kafka + jupyter in docker
 jupyter/, producer/            docker images (based on the TP)
 src/download_replay.py         downloads the february 2026 trip file
@@ -151,5 +169,6 @@ checkpoints/                   created by the streaming queries (not in git)
 
 - `baseline_normal not found`: run `make_baseline.py` from the project root, after part 1.
 - A notebook cannot connect to Kafka: check `docker compose ps`, `kafka` should say `healthy`.
-- The stream reads 0 messages: run the producer (step 3) again, or check the topic has messages with `docker compose exec kafka /opt/kafka/bin/kafka-get-offsets.sh --bootstrap-server localhost:9092 --topic taxi-trips`.
+- The stream reads 0 messages: run the producer again, or check the topic has messages with `docker compose exec kafka /opt/kafka/bin/kafka-get-offsets.sh --bootstrap-server localhost:9092 --topic taxi-trips`.
 - Starting over: `docker compose down -v` deletes the Kafka topic and its data, so the next producer run starts clean.
+- Docker Desktop crashed or "server connection error" in the browser: restart Docker Desktop, then `docker compose up -d`, then run the producer again (the Kafka topic is gone once the broker restarts), then re-run the notebook you were on from the top.
