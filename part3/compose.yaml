@@ -1,0 +1,19 @@
+# part 3 (graph). run these from this folder (part3/):
+#   docker compose run --rm graph python part3/src/build_graph.py     # builds the graph tables
+#   docker compose up                                                 # jupyter on http://localhost:8890
+# based on the compose file of the course graph TP
+services:
+  graph:
+    build:
+      context: .
+    # no token or password, only do this on your own computer
+    command: start-notebook.py --NotebookApp.token='' --NotebookApp.password='' --no-browser
+    environment:
+      PYSPARK_SUBMIT_ARGS: "--driver-memory 4g pyspark-shell"
+      PYTHONPATH: "/usr/local/spark/python:/usr/local/spark/python/lib/py4j-0.10.9.7-src.zip"
+    ports:
+      - "127.0.0.1:8890:8888"   # jupyter (8890, so it does not clash with part 1 on 8889)
+      - "127.0.0.1:4040:4040"   # spark UI
+    volumes:
+      - "..:/home/jovyan/work"  # the whole project folder, so data/ and outputs/ stay on your computer
+    working_dir: /home/jovyan/work
