@@ -1,6 +1,8 @@
 from pathlib import Path
 
+import pandas as pd
 from pyspark.sql import SparkSession
+from pyspark.sql import functions as F
 
 # same package as in the course graph TP (spark 3.5). the docker image downloads it when it is built
 GRAPHFRAMES_PACKAGE = "graphframes:graphframes:0.8.4-spark3.5-s_2.12"
@@ -52,3 +54,46 @@ def spearman(a, b):
 def top_overlap(a, b, k=10):
     """how many of the k highest values of a are also in the k highest of b"""
     return len(set(a.nlargest(k).index) & set(b.nlargest(k).index))
+
+
+def weighted_pagerank(vertices, edges, weight_col="trips", reset=RESET_PROBABILITY,
+                      max_iter=PAGERANK_ITERATIONS, return_history=False):
+    """pagerank where an edge with more trips passes on more of the rank.
+
+    the pagerank of graphframes ignores edge weights (a zone gives every out edge the same share).
+    for taxi trips that is wrong, so we run the same iteration ourselves with aggregateMessages:
+
+        rank(v) = reset + (1 - reset) * sum over the edges (u -> v) of  rank(u) * trips(u, v) / all out trips of u
+
+    every zone starts with rank 1, and the ranks add up to the number of vertices, like in graphframes.
+    with all weights = 1 we get the same as g.pageRank (the notebook checks this).
+    a zone without out edges (a dead end) would swallow its rank, so like graphframes we share that
+    rank equally between all zones.
+    it returns a pandas series (index = vertex id). if asked, also the biggest change per iteration.
+    """
+    from graphframes import GraphFrame
+    from graphframes.lib import AggregateMessages as AM
+
+    spark = vertices.sparkSession
+    out_weight = edges.groupBy("src").agg(F.sum(weight_col).alias("out_weight"))
+    share = (
+        edges.join(out_weight, "src")
+        .select("src", "dst", (F.col(weight_col) / F.col("out_weight")).alias("share"))
+        .cache()
+    )
+    has_out = {row["src"] for row in out_weight.select("src").collect()}
+    rank = {row["id"]: 1.0 for row in vertices.select("id").collect()}
+    history = []
+    for _ in range(max_iter):
+        graph = GraphFrame(spark.createDataFrame(list(rank.items()), ["id", "rank"]), share)
+        received = graph.aggregateMessages(
+            F.sum(AM.msg).alias("received"), sendToDst=AM.src["rank"] * AM.edge["share"]
+        )
+        got = {row["id"]: row["received"] for row in received.collect()}
+        dangling = sum(r for v, r in rank.items() if v not in has_out) / len(rank)
+        new_rank = {v: reset + (1 - reset) * (got.get(v, 0.0) + dangling) for v in rank}
+        history.append(max(abs(new_rank[v] - rank[v]) for v in rank))
+        rank = new_rank
+    share.unpersist()
+    result = pd.Series(rank, name="pagerank").rename_axis("id")
+    return (result, history) if return_history else result
