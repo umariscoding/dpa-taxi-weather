@@ -1,12 +1,16 @@
-"""shared code for part 3 (graph): the spark session with graphframes and the paths.
-build_graph.py and the notebooks use it."""
-
 from pathlib import Path
 
 from pyspark.sql import SparkSession
 
 # same package as in the course graph TP (spark 3.5). the docker image downloads it when it is built
 GRAPHFRAMES_PACKAGE = "graphframes:graphframes:0.8.4-spark3.5-s_2.12"
+
+# the choices of our graph model (the notebooks explain them and test them)
+MIN_TRIPS_PER_EDGE = 100      # weak edge threshold: an edge needs at least 100 trips in the 30 months
+RESET_PROBABILITY = 0.15      # pagerank: 15% of the time the rider jumps to a random zone
+PAGERANK_ITERATIONS = 20      # pagerank: the notebook shows the ranks stop changing around here
+EXTERNAL_ZONE_ID = 265        # "Outside of NYC" in the zone lookup
+UNKNOWN_ZONE_ID = 264         # "Unknown" in the zone lookup
 
 
 def find_root():
@@ -21,6 +25,9 @@ def find_root():
 ROOT = find_root()
 PARQUET = ROOT / "data" / "parquet"          # part 1 tables
 GRAPH = PARQUET / "graph"                    # our graph tables (build_graph.py and notebook 1 make them)
+OUTPUTS = ROOT / "part3" / "outputs"         # csv files and charts (not in git)
+PART1_RESULTS = ROOT / "outputs" / "results"
+PART2_WINDOWS = ROOT / "part2" / "outputs" / "windows"
 
 
 def get_spark(app_name="graph"):
@@ -35,3 +42,13 @@ def get_spark(app_name="graph"):
     spark.sparkContext.setLogLevel("ERROR")
     spark.sparkContext.setCheckpointDir("/tmp/graphframes_checkpoints")   # connected components needs a checkpoint folder
     return spark
+
+
+def spearman(a, b):
+    """rank correlation of two pandas series (1 = same order, 0 = unrelated, -1 = opposite order)"""
+    return a.rank().corr(b.rank())
+
+
+def top_overlap(a, b, k=10):
+    """how many of the k highest values of a are also in the k highest of b"""
+    return len(set(a.nlargest(k).index) & set(b.nlargest(k).index))
