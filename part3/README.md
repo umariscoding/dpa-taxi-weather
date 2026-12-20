@@ -99,7 +99,7 @@ GraphFrames is a Spark package, so we don't install it with pip. Like in the cou
 spark.jars.packages = graphframes:graphframes:0.8.4-spark3.5-s_2.12
 ```
 
-(see `get_spark` in `src/graph_common.py`). Spark downloads the jar. The python part (`import graphframes`) is inside the jar, so in the code you first create the Spark session and only after that `import graphframes`. In the docker image this is already done for you.
+(see `get_spark` in `src/build_graph.py`). Spark downloads the jar. The python part (`import graphframes`) is inside the jar, so in the code you first create the Spark session and only after that `import graphframes`. In the docker image this is already done for you.
 
 Without docker you would need Spark 3.5 with Python 3.11 and the same package name.
 
@@ -157,7 +157,7 @@ Size of the final graph: **255 vertices, 17,724 edges, density 0.27**, mean degr
 
 ## What each step does
 
-**Build** (`src/build_graph.py`, helpers in `src/graph_common.py`). Joins every trip with its day type (snow, normal or other), groups by pick up zone, drop off zone and day type, and counts the trips. Nothing is cleaned here.
+**Build** (`src/build_graph.py`, with the helpers that the notebooks use). Joins every trip with its day type (snow, normal or other), groups by pick up zone, drop off zone and day type, and counts the trips. Nothing is cleaned here.
 
 **Clean** (`notebooks/01_graph_clean.ipynb`). First the structural problems, then the data quality rules. After every step the notebook prints how many vertices and edges are left.
 
@@ -184,7 +184,7 @@ Size of the final graph: **255 vertices, 17,724 edges, density 0.27**, mean degr
 
 **Analysis** (`notebooks/02_graph_analysis.ipynb`):
 - **Exploration:** in and out degrees, weakly and strongly connected components, and motifs (two-way pairs, one-way edges, triangles).
-- **PageRank** (the main algorithm), reset probability 0.15, 20 iterations (the notebook shows the ranks stop changing). The PageRank of GraphFrames **ignores the number of trips on an edge**, so we wrote a weighted version with `aggregateMessages` (`weighted_pagerank` in `src/graph_common.py`): a zone gives its rank to its neighbours in proportion to the trips. We checked that with all weights = 1 it gives the same as GraphFrames (difference 4e-7), and that its ranking is the same as networkx.
+- **PageRank** (the main algorithm), reset probability 0.15, 20 iterations (the notebook shows the ranks stop changing). The PageRank of GraphFrames **ignores the number of trips on an edge**, so we wrote a weighted version with `aggregateMessages` (`weighted_pagerank` in `src/build_graph.py`): a zone gives its rank to its neighbours in proportion to the trips. We checked that with all weights = 1 it gives the same as GraphFrames (difference 4e-7), and that its ranking is the same as networkx.
 - **Label propagation** on the strong graph. It gives one single community here (the graph is too dense), so we report it but don't use it.
 - **Sensitivity:** the ranking is compared with a baseline (weighted, directed, 100 trips, all days, reset 0.15) when we change one thing at a time: threshold, weighted or not, directed or not, time period, reset probability.
 - **Link to part 1 and 2**, and scale-up or scale-out.
@@ -218,8 +218,7 @@ Things to remember: part 1 has only 66 busy zones and part 2 only 47 zones we ca
 run.sh                              runs everything end to end, see "how to run everything" above
 Dockerfile, compose.yaml            jupyter with spark and graphframes in docker (from the course graph TP)
 warmup.py                           starts spark once while the image is built, to download the graphframes jar
-src/build_graph.py                  step 1: part 1 tables to raw graph tables
-src/graph_common.py                 shared code: spark session, constants, weighted pagerank, helpers
+src/build_graph.py                  step 1: part 1 tables to raw graph tables. also the shared code (spark session, constants, weighted pagerank)
 notebooks/01_graph_clean.ipynb      step 2: structural cleaning and data quality rules
 notebooks/02_graph_analysis.ipynb   step 3: algorithms, sensitivity, links, charts
 outputs/                            created by the notebooks (not in git)
@@ -230,7 +229,7 @@ The graph tables are written to `data/parquet/graph/` in the project root (not i
 ## If something goes wrong
 
 - `data/parquet/trips_clean ... is missing` from `run.sh`: run part 1 first (see the [main README](../README.md)).
-- `No module named 'graphframes'`: the Spark session has to exist before `import graphframes`. In your own code create the session first (`get_spark()` in `src/graph_common.py`).
+- `No module named 'graphframes'`: the Spark session has to exist before `import graphframes`. In your own code create the session first (`get_spark()` in `src/build_graph.py`).
 - The first Spark start is slow or cannot download the jar: you are offline and the image was built without internet. Build the image again with internet (`docker compose build`).
 - Killed or java memory errors: give docker more memory in the settings.
 - "Answer from Java side is empty" in a notebook: two things were running at the same time (two notebooks, or a notebook and `build_graph.py`). Run `docker compose down` and run one step at a time.

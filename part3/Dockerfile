@@ -7,6 +7,6 @@ ENV PYTHONPATH=/usr/local/spark/python:/usr/local/spark/python/lib/py4j-0.10.9.7
 
 # start spark once while building, so the graphframes jar is already in the image
 # (same trick as the delta download in the TP). then the notebooks also work offline.
-# the version must be the same as in src/graph_common.py
+# the version must be the same as in src/build_graph.py
 COPY warmup.py /tmp/warmup.py
 RUN python /tmp/warmup.py
